@@ -1,0 +1,117 @@
+import React, { useState } from 'react'
+import { useStore } from '../store/useStore'
+import { Allergen } from '../types'
+
+const ALLERGEN_OPTIONS: { value: Allergen; label: string }[] = [
+  { value: 'peanut', label: 'Peanuts' },
+  { value: 'tree_nut', label: 'Tree Nuts' },
+  { value: 'dairy', label: 'Dairy' },
+  { value: 'egg', label: 'Eggs' },
+  { value: 'gluten', label: 'Gluten' },
+  { value: 'shellfish', label: 'Shellfish' },
+  { value: 'sesame', label: 'Sesame' },
+  { value: 'soy', label: 'Soy' }
+]
+
+export const ProfileManager: React.FC = () => {
+  const { profiles, activeProfileId, createProfile, setActiveProfile, deleteProfile } = useStore()
+  const [isCreating, setIsCreating] = useState(false)
+  const [newProfileName, setNewProfileName] = useState('')
+  const [selectedAllergens, setSelectedAllergens] = useState<Allergen[]>([])
+
+  const handleCreateProfile = async () => {
+    if (newProfileName.trim() && selectedAllergens.length > 0) {
+      await createProfile(newProfileName.trim(), selectedAllergens)
+      setNewProfileName('')
+      setSelectedAllergens([])
+      setIsCreating(false)
+    }
+  }
+
+  const toggleAllergen = (allergen: Allergen) => {
+    setSelectedAllergens(prev => 
+      prev.includes(allergen) 
+        ? prev.filter(a => a !== allergen)
+        : [...prev, allergen]
+    )
+  }
+
+  return (
+    <div className="profile-manager">
+      <h2>Allergen Profiles</h2>
+      
+      {profiles.length === 0 ? (
+        <p>No profiles yet. Create one to get started!</p>
+      ) : (
+        <div className="profiles-list">
+          {profiles.map(profile => (
+            <div 
+              key={profile.id} 
+              className={`profile-item ${activeProfileId === profile.id ? 'active' : ''}`}
+            >
+              <div className="profile-info">
+                <h3>{profile.name}</h3>
+                <div className="allergen-list">
+                  {profile.allergens.map(allergen => (
+                    <span key={allergen} className="allergen-tag">
+                      {ALLERGEN_OPTIONS.find(opt => opt.value === allergen)?.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="profile-actions">
+                <button 
+                  onClick={() => setActiveProfile(profile.id)}
+                  disabled={activeProfileId === profile.id}
+                >
+                  {activeProfileId === profile.id ? 'Active' : 'Use'}
+                </button>
+                <button 
+                  onClick={() => deleteProfile(profile.id)}
+                  className="danger"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {isCreating ? (
+        <div className="create-form">
+          <h3>Create New Profile</h3>
+          <input
+            type="text"
+            placeholder="Profile name (e.g., Sam)"
+            value={newProfileName}
+            onChange={e => setNewProfileName(e.target.value)}
+          />
+          
+          <div className="allergen-selection">
+            <p>Select allergens to avoid:</p>
+            {ALLERGEN_OPTIONS.map(option => (
+              <label key={option.value} className="allergen-checkbox">
+                <input
+                  type="checkbox"
+                  checked={selectedAllergens.includes(option.value)}
+                  onChange={() => toggleAllergen(option.value)}
+                />
+                {option.label}
+              </label>
+            ))}
+          </div>
+          
+          <div className="form-actions">
+            <button onClick={handleCreateProfile}>Create Profile</button>
+            <button onClick={() => setIsCreating(false)}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <button onClick={() => setIsCreating(true)} className="create-btn">
+          Create New Profile
+        </button>
+      )}
+    </div>
+  )
+}

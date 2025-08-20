@@ -1,0 +1,392 @@
+import React, { useState, useRef } from 'react'
+import { useStore } from '../store/useStore'
+import { Camera, Upload, QrCode, FileText, X } from 'lucide-react'
+import Tesseract from 'tesseract.js'
+import QrScanner from 'qr-scanner'
+import { parseMenuFromHTML } from '../services/scanner'
+
+interface ScanResult {
+  type: 'ocr' | 'qr' | 'qr-url'
+  text: string
+  confidence?: number
+  url?: string
+}
+
+export const MenuInput: React.FC = () => {
+  const { activeProfileId, profiles, scanMenu, isScanning, clearResults } = useStore()
+  const [menuText, setMenuText] = useState('')
+  const [isProcessing, setIsProcessing] = useState(false)
+  const [processingStatus, setProcessingStatus] = useState('')
+  const [showCamera, setShowCamera] = useState(false)
+  const [scanMode, setScanMode] = useState<'photo' | 'qr'>('photo')
+  
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  
+  const activeProfile = profiles.find(p => p.id === activeProfileId)
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop())
+      streamRef.current = null
+    }
+    setShowCamera(false)
+  }
+
+  const startCamera = async (mode: 'photo' | 'qr') => {
+    setScanMode(mode)
+    setShowCamera(true)
+    
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { 
+          facingMode: 'environment',
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        }
+      })
+      
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream
+        streamRef.current = stream
+      }
+    } catch (error) {
+      console.error('Camera access denied:', error)
+      setProcessingStatus('Camera access denied. Please try uploading an image instead.')
+      stopCamera()
+    }
+  }
+
+  const isValidUrl = (string: string): boolean => {
+    try {
+      const url = new URL(string.startsWith('http') ? string : `https://${string}`)
+      return url.protocol === 'http:' || url.protocol === 'https:'
+    } catch {
+      return false
+    }
+  }
+
+  const smartFilterMenuItems = (rawText: string): string => {
+    const lines = rawText.split('\n')
+    const filteredLines: string[] = []
+    
+    const excludePatterns = [
+      /^\$?\d+\.?\d*$/,
+      /^[\d\s\$\.,\-]+$/,
+      /^\d+[\s]*$/,
+      /^[^a-zA-Z]*$/,
+      /^.{1,2}$/,
+      /^.{80,}$/,
+      /^(menu|appetizers?|entrees?|mains?|desserts?|drinks?|beverages?)$/i,
+      /^(breakfast|lunch|dinner|brunch)$/i,
+      /^(hours?|open|closed|phone|tel|address)$/i,
+      /^\d{3}[-.\s]?\d{3}[-.\s]?\d{4}$/,
+      /^(mon|tue|wed|thu|fri|sat|sun)/i,
+      /^(\d{1,2}:\d{2}|\d{1,2}(am|pm))/i,
+      /^(market price|mp|seasonal|daily special)$/i,
+      /^\*/,
+      /^(gluten free|gf|vegetarian|vegan|spicy)$/i,
+      /^(small|medium|large|regular|xl)$/i,
+      /^\d+\s*(oz|ml|lb|inch)$/i,
+      /^(served with|includes|choice of|add|extra)$/i,
+      /^(fresh|homemade|house|daily|special)$/i,
+    ]
+    
+    const positivePatterns = [
+      /burger|sandwich|pizza|pasta|salad|soup|steak|chicken|fish|shrimp|salmon/i,
+      /tacos?|burrito|quesadilla|nachos/i,
+      /coffee|tea|latte|cappuccino|espresso/i,
+      /cake|pie|ice cream|dessert|chocolate/i,
+      /grilled|fried|baked|roasted|sauteed|steamed/i,
+    ]
+    
+    for (let line of lines) {
+      line = line.trim()
+      
+      if (!line || line.length < 3) continue
+      
+      line = line.replace(/\s+/g, ' ')
+      
+      if (excludePatterns.some(pattern => pattern.test(line))) {
+        continue
+      }
+      
+      const alphaRatio = (line.match(/[a-zA-Z]/g) || []).length / line.length
+      if (alphaRatio < 0.4) continue
+      
+      const hasPositivePattern = positivePatterns.some(pattern => pattern.test(line))
+      
+      let cleanedLine = line
+      cleanedLine = cleanedLine.replace(/\s*[\$]\d+\.?\d*\s*$/, '')
+      cleanedLine = cleanedLine.replace(/^\d+[\.\)]\s*/, '')
+      cleanedLine = cleanedLine.trim()
+      
+      if (cleanedLine.length >= 3 && cleanedLine.length <= 60) {
+        if (hasPositivePattern || cleanedLine.length >= 8) {
+          filteredLines.push(cleanedLine)
+        }
+      }
+    }
+    
+    return [...new Set(filteredLines)].join('\n')
+  }
+
+  const processImageOCR = async (imageFile: File | Blob): Promise<ScanResult> => {
+    setIsProcessing(true)
+    setProcessingStatus('Extracting text from image...')
+    
+    try {
+      const result = await Tesseract.recognize(imageFile, 'eng', {
+        logger: (m) => {
+          if (m.status === 'recognizing text') {
+            setProcessingStatus(`Analyzing text... ${Math.round(m.progress * 100)}%`)
+          }
+        }
+      })
+      
+      setProcessingStatus('Filtering menu items...')
+      const filteredText = smartFilterMenuItems(result.data.text)
+      
+      return {
+        type: 'ocr',
+        text: filteredText,
+        confidence: result.data.confidence
+      }
+    } catch (error) {
+      throw new Error('Failed to extract text from image')
+    } finally {
+      setIsProcessing(false)
+      setProcessingStatus('')
+    }
+  }
+
+  const processQRCode = async (imageFile: File | HTMLVideoElement): Promise<ScanResult> => {
+    setIsProcessing(true)
+    setProcessingStatus('Scanning QR code...')
+    
+    try {
+      const qrResult = await QrScanner.scanImage(imageFile)
+      
+      if (isValidUrl(qrResult)) {
+        return {
+          type: 'qr',
+          text: `🔗 URL: ${qrResult}\n\n💡 Tip: Click the URL above to open it in your browser, then manually copy and paste the menu text below.`,
+          url: qrResult
+        }
+      } else {
+        return {
+          type: 'qr',
+          text: qrResult
+        }
+      }
+    } catch (error) {
+      throw new Error('No QR code found in image')
+    } finally {
+      setIsProcessing(false)
+      setProcessingStatus('')
+    }
+  }
+
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    try {
+      let result: ScanResult
+      
+      if (scanMode === 'photo') {
+        result = await processImageOCR(file)
+      } else {
+        result = await processQRCode(file)
+      }
+      
+      if (result.text.trim()) {
+        setMenuText(prev => prev + (prev ? '\n\n' : '') + result.text.trim())
+        
+        let statusMessage = '✅ '
+        if (result.type === 'qr') {
+          statusMessage += 'Scanned successfully!'
+        } else {
+          statusMessage += `Text extracted! (${Math.round(result.confidence || 0)}% confidence)`
+        }
+        
+        setProcessingStatus(statusMessage)
+        setTimeout(() => setProcessingStatus(''), 5000)
+      }
+    } catch (error) {
+      setProcessingStatus(`❌ ${error instanceof Error ? error.message : 'Processing failed'}`)
+      setTimeout(() => setProcessingStatus(''), 5000)
+    }
+  }
+
+  const capturePhoto = async () => {
+    if (!videoRef.current || !canvasRef.current) return
+
+    const canvas = canvasRef.current
+    const video = videoRef.current
+    const context = canvas.getContext('2d')
+    
+    if (!context) return
+
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    context.drawImage(video, 0, 0)
+
+    try {
+      let result: ScanResult
+      
+      if (scanMode === 'photo') {
+        const blob = await new Promise<Blob>((resolve) => {
+          canvas.toBlob((blob) => resolve(blob!), 'image/jpeg', 0.8)
+        })
+        result = await processImageOCR(blob)
+      } else {
+        result = await processQRCode(video)
+      }
+      
+      if (result.text.trim()) {
+        setMenuText(prev => prev + (prev ? '\n\n' : '') + result.text.trim())
+        
+        let statusMessage = '✅ '
+        if (result.type === 'qr') {
+          statusMessage += 'Scanned successfully!'
+        } else {
+          statusMessage += `Text extracted! (${Math.round(result.confidence || 0)}% confidence)`
+        }
+        
+        setProcessingStatus(statusMessage)
+        setTimeout(() => setProcessingStatus(''), 5000)
+        stopCamera()
+      }
+    } catch (error) {
+      setProcessingStatus(`❌ ${error instanceof Error ? error.message : 'Processing failed'}`)
+      setTimeout(() => setProcessingStatus(''), 5000)
+    }
+  }
+
+  const handleScan = () => {
+    if (menuText.trim() && activeProfile) {
+      scanMenu(menuText.trim())
+    }
+  }
+
+  if (!activeProfile) {
+    return (
+      <div className="menu-input">
+        <h2>Scan Menu</h2>
+        <p>Please select or create a profile first to scan menus.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="menu-input">
+      <h2>Scan Menu for {activeProfile.name}</h2>
+      <p>Scanning for: {activeProfile.allergens.join(', ')}</p>
+      
+      <div className="input-methods">
+        <button 
+          onClick={() => startCamera('photo')} 
+          className="scan-button photo-scan"
+          disabled={isProcessing || isScanning}
+        >
+          <Camera size={20} />
+          📸 Enhanced Photo OCR
+        </button>
+        
+        <button 
+          onClick={() => startCamera('qr')} 
+          className="scan-button qr-scan"
+          disabled={isProcessing || isScanning}
+        >
+          <QrCode size={20} />
+          QR Code
+        </button>
+        
+        <button 
+          onClick={() => {
+            setScanMode('photo')
+            fileInputRef.current?.click()
+          }} 
+          className="scan-button upload-scan"
+          disabled={isProcessing || isScanning}
+        >
+          <Upload size={20} />
+          Upload Photo
+        </button>
+      </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileUpload}
+        style={{ display: 'none' }}
+      />
+
+      {showCamera && (
+        <div className="camera-container">
+          <div className="camera-header">
+            <h3>{scanMode === 'photo' ? '📸 Enhanced Photo OCR' : '📱 QR Scanner'}</h3>
+            <button onClick={stopCamera} className="close-camera">
+              <X size={20} />
+            </button>
+          </div>
+          
+          <div className="camera-view">
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="camera-video"
+            />
+            <canvas ref={canvasRef} style={{ display: 'none' }} />
+          </div>
+          
+          <div className="camera-controls">
+            <button 
+              onClick={capturePhoto} 
+              className="capture-button"
+              disabled={isProcessing}
+            >
+              {scanMode === 'photo' ? '📸 Capture & Extract Text' : 'Scan QR Code'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(isProcessing || processingStatus) && (
+        <div className="processing-status">
+          {isProcessing && <div className="spinner"></div>}
+          <span>{processingStatus}</span>
+        </div>
+      )}
+      
+      <textarea
+        placeholder="Menu text will appear here automatically, or you can type/paste manually..."
+        value={menuText}
+        onChange={e => setMenuText(e.target.value)}
+        rows={10}
+        disabled={isScanning || isProcessing}
+        className="menu-textarea"
+      />
+      
+      <div className="input-actions">
+        <button 
+          onClick={handleScan} 
+          disabled={!menuText.trim() || isScanning || isProcessing}
+          className="scan-menu-button"
+        >
+          <FileText size={20} />
+          {isScanning ? 'Scanning...' : 'Scan Menu'}
+        </button>
+        <button onClick={clearResults} disabled={isProcessing}>
+          Clear Results
+        </button>
+      </div>
+    </div>
+  )
+}

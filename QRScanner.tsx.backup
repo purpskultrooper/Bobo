@@ -1,0 +1,52 @@
+import React from 'react'
+import { useStore } from '../store/useStore'
+import QrReader from 'react-qr-reader'
+import { analyzeMenuForAllergens } from '../services/scanner'
+import { parseMenuFromHTML } from '../services/scanner'
+
+export const QRScanner: React.FC = () => {
+  const { setMenuItems, setScanFindings } = useStore()
+
+  const handleScan = async (data: string | null) => {
+    if (!data) return
+
+    const url = data.startsWith('http') ? data : `https://${data}`
+    
+    try {
+      const response = await fetch(url)
+      let menuData: any[] = []
+
+      if (response.headers.get('content-type')?.includes('application/json')) {
+        const json = await response.json()
+        menuData = json.items || []
+      } else {
+        const html = await response.text()
+        menuData = parseMenuFromHTML(html)
+      }
+
+      setMenuItems(menuData)
+
+      const findings = menuData.map(item => analyzeMenuForAllergens(item))
+      setScanFindings(findings)
+
+    } catch (err) {
+      console.error('Failed to fetch menu:', err)
+      alert('Could not retrieve menu from scanned QR code.')
+    }
+  }
+
+  const handleError = (err: any) => {
+    console.error(err)
+  }
+
+  return (
+    <div className="qr-scanner">
+      <QrReader
+        delay={300}
+        onError={handleError}
+        onScan={handleScan}
+        style={{ width: '100%' }}
+      />
+    </div>
+  )
+}

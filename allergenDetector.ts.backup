@@ -1,0 +1,217 @@
+import { Allergen, AllergenMatch } from '../types'
+
+export const ALLERGEN_KEYWORDS = {
+  peanut: ['peanut', 'peanuts', 'groundnut', 'arachis', 'peanut oil', 'peanut butter'],
+  tree_nut: [
+    'almond', 'almonds', 'walnut', 'walnuts', 'cashew', 'cashews', 
+    'pistachio', 'pistachios', 'pecan', 'pecans', 'hazelnut', 'hazelnuts',
+    'brazil nut', 'brazil nuts', 'macadamia', 'pine nut', 'pine nuts',
+    'tree nut', 'tree nuts', 'mixed nuts'
+  ],
+  dairy: [
+    'milk', 'cheese', 'butter', 'cream', 'yogurt', 'yoghurt', 
+    'whey', 'casein', 'lactose', 'mozzarella', 'parmesan', 'cheddar',
+    'heavy cream', 'sour cream', 'ice cream', 'buttermilk'
+  ],
+  egg: [
+    'egg', 'eggs', 'mayonnaise', 'mayo', 'meringue', 'albumin',
+    'egg white', 'egg yolk', 'scrambled', 'fried egg', 'poached egg'
+  ],
+  gluten: [
+    'wheat', 'barley', 'rye', 'flour', 'bread', 'pasta', 'gluten',
+    'wheat flour', 'breadcrumb', 'breadcrumbs', 'crouton', 'croutons',
+    'noodle', 'noodles', 'spaghetti', 'linguine', 'penne'
+  ],
+  shellfish: [
+    'shrimp', 'crab', 'lobster', 'clam', 'clams', 'oyster', 'oysters',
+    'scallop', 'scallops', 'crawfish', 'crayfish', 'mussels', 'prawns'
+  ],
+  sesame: ['sesame', 'tahini', 'hummus', 'sesame oil', 'sesame seed', 'sesame seeds'],
+  soy: ['soy', 'soya', 'tofu', 'edamame', 'miso', 'tempeh', 'soy sauce', 'soybean']
+}
+
+export const HIDDEN_ALLERGEN_PATTERNS = {
+  peanut: [
+    { keywords: ['mole', 'mole sauce', 'mole poblano'], reason: 'Mole sauce traditionally contains peanuts' },
+    { keywords: ['chili sauce', 'satay sauce', 'kung pao'], reason: 'Often made with peanuts or peanut oil' },
+    { keywords: ['pad thai'], reason: 'Traditional pad thai sauce contains crushed peanuts' },
+    { keywords: ['african stew', 'groundnut stew'], reason: 'West African stews commonly use peanuts (groundnuts)' },
+    { keywords: ['nougat', 'praline'], reason: 'Often contains peanuts or made in facilities with peanuts' },
+  ],
+  
+  tree_nut: [
+    { keywords: ['pesto', 'pesto sauce'], reason: 'Traditional pesto contains pine nuts; some recipes use other tree nuts' },
+    { keywords: ['romesco', 'romesco sauce'], reason: 'Spanish romesco sauce typically contains almonds or hazelnuts' },
+    { keywords: ['dukkah', 'zaatar'], reason: 'Middle Eastern spice blends often contain nuts' },
+    { keywords: ['baklava', 'filo pastry'], reason: 'Often contains walnuts, pistachios, or almonds' },
+    { keywords: ['amaretto', 'frangelico'], reason: 'Liqueurs derived from almonds/hazelnuts' },
+    { keywords: ['marzipan', 'almond paste'], reason: 'Made from ground almonds' },
+    { keywords: ['nutella', 'chocolate spread'], reason: 'Contains hazelnuts' },
+    { keywords: ['waldorf salad'], reason: 'Traditional recipe includes walnuts' },
+  ],
+
+  shellfish: [
+    { keywords: ['kimchi'], reason: 'Traditional kimchi often contains shrimp paste or fish sauce' },
+    { keywords: ['caesar dressing', 'worcestershire sauce'], reason: 'May contain anchovies or fish derivatives' },
+    { keywords: ['fish sauce', 'oyster sauce'], reason: 'Contains shellfish or fish extracts' },
+    { keywords: ['bouillabaisse', 'cioppino'], reason: 'Seafood stews typically contain multiple types of shellfish' },
+    { keywords: ['paella'], reason: 'Traditional paella often contains mussels, clams, or shrimp' },
+    { keywords: ['tom yum', 'tom kha'], reason: 'Thai soups often contain shrimp paste' },
+    { keywords: ['xo sauce'], reason: 'Contains dried scallops and sometimes shrimp' },
+  ],
+
+  dairy: [
+    { keywords: ['alfredo', 'carbonara'], reason: 'Cream-based pasta sauces contain dairy' },
+    { keywords: ['bechamel', 'white sauce'], reason: 'Made with milk and butter' },
+    { keywords: ['quiche', 'frittata'], reason: 'Typically contains milk, cream, or cheese' },
+    { keywords: ['risotto'], reason: 'Traditional risotto uses butter and parmesan cheese' },
+    { keywords: ['mac and cheese', 'gratin'], reason: 'Cheese-based dishes' },
+    { keywords: ['butter chicken', 'tikka masala'], reason: 'Indian curry dishes often contain cream or yogurt' },
+    { keywords: ['clam chowder', 'cream soup'], reason: 'Cream-based soups contain dairy' },
+  ],
+
+  egg: [
+    { keywords: ['mayo', 'aioli', 'hollandaise'], reason: 'Emulsion sauces made with egg yolks' },
+    { keywords: ['caesar dressing'], reason: 'Traditional recipe contains raw eggs' },
+    { keywords: ['carbonara'], reason: 'Made with eggs and egg yolks' },
+    { keywords: ['fried rice'], reason: 'Often scrambled with eggs' },
+    { keywords: ['tempura batter'], reason: 'Batter typically contains eggs' },
+    { keywords: ['meatballs', 'meatloaf'], reason: 'Often use eggs as binding agent' },
+    { keywords: ['pasta', 'fresh pasta'], reason: 'Fresh pasta often contains eggs' },
+  ],
+
+  soy: [
+    { keywords: ['teriyaki', 'soy sauce', 'tamari'], reason: 'Soy-based sauces' },
+    { keywords: ['miso soup', 'ramen broth'], reason: 'Often contains miso (fermented soy)' },
+    { keywords: ['tempura'], reason: 'May be fried in soybean oil' },
+    { keywords: ['asian stir fry', 'chow mein'], reason: 'Commonly cooked with soy sauce' },
+    { keywords: ['edamame', 'tofu scramble'], reason: 'Soy-based protein' },
+    { keywords: ['vegetable oil'], reason: 'Often soybean oil, especially in restaurants' },
+  ],
+
+  sesame: [
+    { keywords: ['tahini', 'hummus'], reason: 'Made from sesame seeds' },
+    { keywords: ['bagel', 'everything bagel'], reason: 'Often topped with sesame seeds' },
+    { keywords: ['sushi', 'poke bowl'], reason: 'May be garnished with sesame seeds' },
+    { keywords: ['middle eastern'], reason: 'Many Middle Eastern dishes use sesame' },
+    { keywords: ['baba ganoush'], reason: 'Often contains tahini (sesame paste)' },
+  ],
+
+  gluten: [
+    { keywords: ['soy sauce'], reason: 'Traditional soy sauce contains wheat' },
+    { keywords: ['seitan'], reason: 'Made from wheat gluten' },
+    { keywords: ['beer', 'ale', 'lager'], reason: 'Most beers contain wheat, barley, or rye' },
+    { keywords: ['tempura'], reason: 'Batter typically contains wheat flour' },
+    { keywords: ['thickened sauce', 'gravy'], reason: 'Often thickened with wheat flour' },
+    { keywords: ['imitation crab'], reason: 'Contains wheat starch as filler' },
+  ]
+}
+
+const NEGATION_WORDS = [
+  'no', 'without', 'free', 'dairy-free', 'gluten-free', 'nut-free', 'egg-free',
+  'vegan', 'plant-based', 'allergen-free', 'contains no', 'made without'
+]
+
+export function detectAllergens(text: string, userAllergens: Allergen[]): AllergenMatch[] {
+  const matches: AllergenMatch[] = []
+  
+  for (const allergen of userAllergens) {
+    const explicitMatches = findExplicitMatches(text, allergen)
+    matches.push(...explicitMatches)
+    
+    const hiddenMatches = findHiddenMatches(text, allergen)
+    matches.push(...hiddenMatches)
+  }
+  
+  return matches
+}
+
+function findExplicitMatches(text: string, allergen: Allergen): AllergenMatch[] {
+  const matches: AllergenMatch[] = []
+  const keywords = ALLERGEN_KEYWORDS[allergen]
+  const lowerText = text.toLowerCase()
+  
+  for (const keyword of keywords) {
+    const regex = new RegExp(`\\b${keyword}\\b`, 'gi')
+    if (regex.test(lowerText)) {
+      if (!hasNegation(text, keyword)) {
+        matches.push({
+          allergen,
+          phrase: keyword,
+          confidence: 'high',
+          context: extractContext(text, keyword)
+        })
+      }
+    }
+  }
+  
+  return matches
+}
+
+function findHiddenMatches(text: string, allergen: Allergen): AllergenMatch[] {
+  const matches: AllergenMatch[] = []
+  const patterns = HIDDEN_ALLERGEN_PATTERNS[allergen] || []
+  const lowerText = text.toLowerCase()
+  
+  for (const pattern of patterns) {
+    for (const keyword of pattern.keywords) {
+      if (lowerText.includes(keyword.toLowerCase())) {
+        if (!hasNegation(text, keyword) && !hasAllergenFreeClaimFor(text, allergen)) {
+          matches.push({
+            allergen,
+            phrase: `${keyword} (may contain ${allergen})`,
+            confidence: 'low',
+            context: `${pattern.reason}. ${extractContext(text, keyword)}`
+          })
+        }
+        break
+      }
+    }
+  }
+  
+  return matches
+}
+
+function hasNegation(text: string, keyword: string): boolean {
+  const sentences = text.split(/[.!?]/)
+  
+  for (const sentence of sentences) {
+    const lowerSentence = sentence.toLowerCase()
+    if (lowerSentence.includes(keyword.toLowerCase())) {
+      return NEGATION_WORDS.some(neg => 
+        lowerSentence.includes(`${neg} ${keyword}`) ||
+        lowerSentence.includes(`${keyword}-${neg}`) ||
+        lowerSentence.includes(`${neg}-${keyword}`) ||
+        lowerSentence.includes(neg)
+      )
+    }
+  }
+  
+  return false
+}
+
+function hasAllergenFreeClaimFor(text: string, allergen: Allergen): boolean {
+  const lowerText = text.toLowerCase()
+  const allergenFreePatterns = [
+    `${allergen}-free`,
+    `no ${allergen}`,
+    `${allergen} free`,
+    `without ${allergen}`,
+    'vegan',
+    'plant-based',
+  ]
+  
+  return allergenFreePatterns.some(pattern => lowerText.includes(pattern))
+}
+
+function extractContext(text: string, keyword: string): string {
+  const sentences = text.split(/[.!?]/)
+  
+  for (const sentence of sentences) {
+    if (sentence.toLowerCase().includes(keyword.toLowerCase())) {
+      return sentence.trim()
+    }
+  }
+  
+  return text.trim()
+}
